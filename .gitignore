@@ -1,0 +1,17 @@
+# Reference uploads, not for GitHub
+Bolt-*.zip
+openjdk-*.zip
+graalvm-*.zip
+
+# Generated Java runtime (jlink output)
+jre/
+
+# Build output
+dist/
+
+# Build intermediates
+launcher/jre.zip
+.cache/
+
+# Personal Bolt settings (account ID, local paths)
+/launcher.json

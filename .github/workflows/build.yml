@@ -1,0 +1,73 @@
+name: Build
+
+# Every push and pull request: test and build the .exe (kept as a workflow
+# artifact for 14 days). A tag like v1.2.3: also publish a GitHub release.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: launcher/go.mod
+          cache-dependency-path: launcher/go.sum
+
+      # GraalVM for Windows (jmods) and Linux (jlink): about 650 MB, so keep
+      # them between runs. The key changes when make-jre.sh does.
+      - name: Cache GraalVM downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/graalvm-jdk-*_windows-x64_bin.zip
+            .cache/graalvm-jdk-*+*/
+          key: graalvm-${{ hashFiles('scripts/make-jre.sh') }}
+
+      - name: Build the Java runtime
+        run: scripts/make-jre.sh
+
+      - name: Test and build the launcher
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="$GITHUB_REF_NAME"
+          else
+            VERSION="dev-${GITHUB_SHA::7}"
+          fi
+          VERSION="$VERSION" scripts/build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jubilant-octo-fiesta
+          path: |
+            dist/jubilant-octo-fiesta.exe
+            dist/jubilant-octo-fiesta.exe.sha256
+          retention-days: 14
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: jubilant-octo-fiesta
+          path: dist
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/jubilant-octo-fiesta.exe
+            dist/jubilant-octo-fiesta.exe.sha256
+          generate_release_notes: true
