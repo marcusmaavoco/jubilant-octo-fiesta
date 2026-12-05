@@ -2,6 +2,7 @@
 Bolt-*.zip
 openjdk-*.zip
 graalvm-*.zip
+OpenJDK*.zip
 
 # Generated Java runtime (jlink output)
 jre/
@@ -11,6 +12,7 @@ dist/
 
 # Build intermediates
 launcher/jre.zip
+launcher/*.syso
 .cache/
 
 # Personal Bolt settings (account ID, local paths)

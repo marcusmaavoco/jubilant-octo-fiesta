@@ -23,15 +23,15 @@ jobs:
           go-version-file: launcher/go.mod
           cache-dependency-path: launcher/go.sum
 
-      # GraalVM for Windows (jmods) and Linux (jlink): about 650 MB, so keep
+      # Temurin for Windows (jmods) and Linux (jlink): about 370 MB, so keep
       # them between runs. The key changes when make-jre.sh does.
-      - name: Cache GraalVM downloads
+      - name: Cache Temurin downloads
         uses: actions/cache@v4
         with:
           path: |
-            .cache/graalvm-jdk-*_windows-x64_bin.zip
-            .cache/graalvm-jdk-*+*/
-          key: graalvm-${{ hashFiles('scripts/make-jre.sh') }}
+            .cache/OpenJDK17U-jdk_x64_windows_hotspot_*.zip
+            .cache/jdk-17.*/
+          key: temurin-${{ hashFiles('scripts/make-jre.sh') }}
 
       - name: Build the Java runtime
         run: scripts/make-jre.sh

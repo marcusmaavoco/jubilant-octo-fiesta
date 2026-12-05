@@ -61,22 +61,21 @@ func jobProcesses(job windows.Handle) (uint32, error) {
 	return info.ActiveProcesses, err
 }
 
-// runSession follows the session in the console:
-//  1. a spinner until Bolt's window is on screen;
-//  2. a spinner until the game (RuneLite or the official client) has a
-//     window, then the console is minimized to the taskbar;
-//  3. it stays open until every process in the job has exited.
+// runSession follows the session:
+//  1. "starting" until Bolt's window is on screen;
+//  2. "waiting" until the game (RuneLite or the official client) has a
+//     window, then the launcher's window hides in the tray (by the clock);
+//  3. it waits until every process in the job has exited.
 //
 // exited receives the result of bolt.exe's cmd.Wait.
 func runSession(boltDir string, job windows.Handle, exited <-chan error) error {
 	start := time.Now()
 	tick := time.NewTicker(200 * time.Millisecond)
 	defer tick.Stop()
-	spinner := `|/-\`
 	boltSeen, gameSeen := false, false
 	section("Playing")
 
-	for i := 0; ; i++ {
+	for {
 		if !gameSeen {
 			bolt, game := scanWindows(boltDir, job)
 			if (bolt || game) && !boltSeen {
@@ -86,25 +85,21 @@ func runSession(boltDir string, job windows.Handle, exited <-chan error) error {
 			if game {
 				gameSeen = true
 				ok("Game", "running")
-				say("\n   %s  %s\n      %s\n\n",
-					paint(ansiYellow, "!"),
-					paint(ansiBold, "Keep this window open while you play."),
-					"Closing it closes Bolt, RuneLite and the game. It waits in the taskbar.")
-				minimizeConsole()
+				note("Tray", "this window waits in the tray, by the clock")
+				more("Closing it closes Bolt, RuneLite and the game.")
+				ui.status("Playing", -1, 0)
+				toTray()
 			}
 		}
 		switch {
 		case !boltSeen:
-			say("\r   %s  %s  starting... %s%s", paint(ansiCyan, string(spinner[i%len(spinner)])),
-				paint(ansiBold, padRight("Bolt", labelWidth)), paint(ansiDim, fmt.Sprintf("%ds", int(time.Since(start).Seconds()))), clearEOL())
+			activity("Starting Bolt...  %ds", int(time.Since(start).Seconds()))
 		case !gameSeen:
-			say("\r   %s  %s  waiting for you to press Play...%s", paint(ansiCyan, string(spinner[i%len(spinner)])),
-				paint(ansiBold, padRight("Game", labelWidth)), clearEOL())
+			activity("Waiting for you to press Play in Bolt...")
 		}
 
 		// Everything Bolt started has exited: only this process is left.
 		if n, err := jobProcesses(job); err == nil && n <= 1 {
-			say("%s", clearLine())
 			ok("Done", "Bolt, RuneLite and the game have closed")
 			return nil
 		}
@@ -117,24 +112,6 @@ func runSession(boltDir string, job windows.Handle, exited <-chan error) error {
 			}
 		case <-tick.C:
 		}
-	}
-}
-
-var (
-	user32                   = windows.NewLazySystemDLL("user32.dll")
-	kernel32                 = windows.NewLazySystemDLL("kernel32.dll")
-	procEnumWindows          = user32.NewProc("EnumWindows")
-	procGetWindowTextLengthW = user32.NewProc("GetWindowTextLengthW")
-	procIsWindowVisible      = user32.NewProc("IsWindowVisible")
-	procShowWindow           = user32.NewProc("ShowWindow")
-	procGetConsoleWindow     = kernel32.NewProc("GetConsoleWindow")
-	procIsProcessInJob       = kernel32.NewProc("IsProcessInJob")
-)
-
-// minimizeConsole sends the launcher's console window to the taskbar.
-func minimizeConsole() {
-	if hwnd, _, _ := procGetConsoleWindow.Call(); hwnd != 0 {
-		procShowWindow.Call(hwnd, windows.SW_MINIMIZE)
 	}
 }
 

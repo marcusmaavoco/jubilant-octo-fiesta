@@ -1,46 +1,58 @@
 #!/usr/bin/env bash
-# Builds the trimmed Windows Java runtime in jre/ from Oracle GraalVM for
-# JDK 17.0.12, the newest GraalVM 17 Oracle still offers for download.
+# Builds the trimmed Windows Java runtime in jre/ from Eclipse Temurin 17
+# (OpenJDK).
 #
 #   scripts/make-jre.sh
 #
 # jlink must be the same version as the jmods it links, so the matching Linux
-# GraalVM build runs jlink. Both are downloaded once into .cache/.
+# Temurin build runs jlink. Both are downloaded once into .cache/ and checked
+# against Adoptium's SHA-256 sums. To update: change TEMURIN_VERSION and the
+# two sums, from https://adoptium.net/temurin/releases/?version=17
 #
 # To use another JDK instead: WIN_JDK_ZIP=path/to/windows-jdk.zip and
 # JLINK_JDK=path/to/a/same-version/jdk for this machine.
 #
-# Licence: Oracle GraalVM is under the GraalVM Free Terms and Conditions
-# (GFTC), which allow free redistribution and require Oracle's notices to be
-# kept: LICENSE.txt and the licence information are copied into jre/.
+# Licence: Temurin is OpenJDK, under the GPLv2 with the Classpath Exception;
+# its legal/ notices are part of the jlink output.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-GRAAL_VERSION=17.0.12
-GRAAL_BASE=https://download.oracle.com/graalvm/17/archive
+TEMURIN_VERSION=17.0.21.1+2
+WIN_SHA256=eafba0944f777abdc74d5aad16049c9b5a1275b6ce99e2939ba9f7f3e6f08c87
+LINUX_SHA256=0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4
+TEMURIN_TAG="jdk-${TEMURIN_VERSION}"
+TEMURIN_FILE="${TEMURIN_VERSION/+/_}"   # 17.0.21.1_2
+TEMURIN_BASE="https://github.com/adoptium/temurin17-binaries/releases/download/${TEMURIN_TAG/+/%2B}"
 CACHE=.cache
 mkdir -p "$CACHE"
 
 # Modules RuneLite needs: found with jdeps on RuneLite.jar 2.8.1 and the
 # client jars, plus ones loaded only at runtime (TLS elliptic curves, the
-# Windows certificate store, zip filesystem). The Graal JIT (libgraal) is
-# part of java.base in GraalVM and is on by default, so it needs no module.
+# Windows certificate store, zip filesystem).
 MODULES=java.base,java.desktop,java.management,java.naming,java.net.http,java.sql,jdk.httpserver,jdk.management,jdk.unsupported,jdk.crypto.ec,jdk.crypto.mscapi,jdk.zipfs
 
-if [ -z "${WIN_JDK_ZIP:-}" ]; then
-  WIN_JDK_ZIP="$CACHE/graalvm-jdk-${GRAAL_VERSION}_windows-x64_bin.zip"
-  if ! unzip -tq "$WIN_JDK_ZIP" >/dev/null 2>&1; then
-    echo "Downloading GraalVM ${GRAAL_VERSION} for Windows..."
-    curl -fL -o "$WIN_JDK_ZIP.part" "$GRAAL_BASE/graalvm-jdk-${GRAAL_VERSION}_windows-x64_bin.zip"
-    mv "$WIN_JDK_ZIP.part" "$WIN_JDK_ZIP"
+# fetch URL FILE SHA256: download into FILE unless it is already there and
+# matches.
+fetch() {
+  if ! echo "$3  $2" | sha256sum -c --status 2>/dev/null; then
+    echo "Downloading $(basename "$2")..."
+    curl -fL -o "$2.part" "$1"
+    echo "$3  $2.part" | sha256sum -c --status || { echo "Checksum mismatch: $1" >&2; exit 1; }
+    mv "$2.part" "$2"
   fi
+}
+
+if [ -z "${WIN_JDK_ZIP:-}" ]; then
+  WIN_JDK_ZIP="$CACHE/OpenJDK17U-jdk_x64_windows_hotspot_${TEMURIN_FILE}.zip"
+  fetch "$TEMURIN_BASE/$(basename "$WIN_JDK_ZIP")" "$WIN_JDK_ZIP" "$WIN_SHA256"
 fi
 if [ -z "${JLINK_JDK:-}" ]; then
-  JLINK_JDK="$(ls -d "$CACHE"/graalvm-jdk-${GRAAL_VERSION}+*/ 2>/dev/null | head -1 || true)"
-  if [ ! -x "${JLINK_JDK}bin/jlink" ]; then
-    echo "Downloading GraalVM ${GRAAL_VERSION} for Linux (to run jlink)..."
-    curl -fL "$GRAAL_BASE/graalvm-jdk-${GRAAL_VERSION}_linux-x64_bin.tar.gz" | tar -xz -C "$CACHE"
-    JLINK_JDK="$(ls -d "$CACHE"/graalvm-jdk-${GRAAL_VERSION}+*/ | head -1)"
+  JLINK_JDK="$CACHE/$TEMURIN_TAG"
+  if [ ! -x "$JLINK_JDK/bin/jlink" ]; then
+    tgz="$CACHE/OpenJDK17U-jdk_x64_linux_hotspot_${TEMURIN_FILE}.tar.gz"
+    fetch "$TEMURIN_BASE/$(basename "$tgz")" "$tgz" "$LINUX_SHA256"
+    tar -xzf "$tgz" -C "$CACHE"   # unpacks to .cache/jdk-<version>/
+    rm "$tgz"
   fi
 fi
 JLINK_JDK="${JLINK_JDK%/}"
@@ -64,10 +76,6 @@ rm -rf jre
   --strip-debug --no-header-files --no-man-pages --compress=2 \
   --output jre
 
-# Keep the vendor's licence and notices with the runtime.
-for f in LICENSE.txt GRAALVM-README.md license-information-user-manual.zip; do
-  [ -f "$WIN_HOME/$f" ] && cp "$WIN_HOME/$f" jre/
-done
 rm -rf "$WIN_JDK"
 
 echo "jre/ ready: Java $(version jre), $(du -sh jre | cut -f1)"

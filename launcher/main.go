@@ -18,71 +18,48 @@
 //     .appdata and JAVA_HOME at the chosen Java, so nothing is saved outside
 //     the launcher's folder.
 //
-// The console stays open while Bolt runs and is minimized to the taskbar once
-// the game is on screen. Bolt and everything it starts (RuneLite, the game)
-// are tied to it: closing the console closes them all, and the console closes
-// by itself once they have all exited.
+// It shows what it does in a small window, which stays open while Bolt runs
+// and hides in the tray (by the clock) once the game is on screen: click the
+// tray icon to open it again. Bolt and everything it starts (RuneLite, the
+// game) are tied to it: closing the window (or Quit in the tray icon's menu)
+// closes them all, after asking, and the window closes by itself once they
+// have all exited. See gui_windows.go.
 //
 // .appdata is marked hidden, so only the .exe shows in the folder.
 // Bolt itself is not modified.
 package main
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
 func main() {
-	// 1. Console first, before anything else.
-	openConsole()
-
-	if err := run(); err != nil {
-		fail(err)
-		say("\n   %s\n", paint(ansiDim, "Press Enter to close this window."))
-		fmt.Scanln()
+	// 1. The window first, before anything else.
+	if err := openWindow(); err != nil {
+		messageBox("Could not open the launcher's window:\n" + err.Error())
 		os.Exit(1)
 	}
-}
+	ui = guiView{}
 
-// openConsole makes sure the console window is there, on screen and titled,
-// and prints the header. The launcher is a console program, so Windows
-// normally opens the console already; this also covers being started without
-// one, or from a shortcut set to run minimized.
-func openConsole() {
-	hwnd, _, _ := procGetConsoleWindow.Call()
-	if hwnd == 0 {
-		kernel32.NewProc("AllocConsole").Call()
-		if f, err := os.OpenFile("CONOUT$", os.O_RDWR, 0); err == nil {
-			os.Stdout, os.Stderr = f, f
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				fail(fmt.Errorf("internal error: %v", r))
+				finish(true)
+			}
+		}()
+		err := run()
+		if err != nil {
+			fail(err)
 		}
-		if f, err := os.OpenFile("CONIN$", os.O_RDWR, 0); err == nil {
-			os.Stdin = f
-		}
-		hwnd, _, _ = procGetConsoleWindow.Call()
-	}
-	if hwnd != 0 {
-		procShowWindow.Call(hwnd, windows.SW_RESTORE)
-	}
-	colorOn = enableColors()
-	setConsoleTitle(appName)
-	header()
-}
-
-// enableColors turns on ANSI escape codes in the console (Windows 10 and
-// later) and reports whether that worked.
-func enableColors() bool {
-	h := windows.Handle(os.Stdout.Fd())
-	var mode uint32
-	if err := windows.GetConsoleMode(h, &mode); err != nil {
-		return false
-	}
-	return windows.SetConsoleMode(h, mode|windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING) == nil
+		finish(err != nil)
+	}()
+	messageLoop()
 }
 
 func run() error {
@@ -118,7 +95,7 @@ func run() error {
 	}
 	hide(l.appDir)
 
-	useInstalled, err := chooseJava(l, host, bufio.NewReader(os.Stdin), os.Stdout)
+	useInstalled, err := chooseJava(l, host, ui.askJava)
 	if err != nil {
 		return err
 	}
@@ -152,7 +129,7 @@ func run() error {
 	// starts join it too, and all of them end when this process does.
 	job, err := newSessionJob()
 	if err != nil {
-		return fmt.Errorf("could not tie Bolt to this window:\n%w", err)
+		return fmt.Errorf("could not tie Bolt to the launcher:\n%w", err)
 	}
 
 	cmd := exec.Command(l.boltExe)
@@ -161,16 +138,11 @@ func run() error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("could not start Bolt:\n%w", err)
 	}
+	boltStarted.Store(true)
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 
 	return runSession(l.boltDir, job, exited)
-}
-
-func setConsoleTitle(title string) {
-	if p, err := windows.UTF16PtrFromString(title); err == nil {
-		windows.NewLazySystemDLL("kernel32.dll").NewProc("SetConsoleTitleW").Call(uintptr(unsafe.Pointer(p)))
-	}
 }
 
 // hide sets the hidden attribute on path, if it is not set already. Failing

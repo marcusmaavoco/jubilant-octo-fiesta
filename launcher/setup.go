@@ -40,7 +40,7 @@ func ensureJRE(l layout) error {
 		return nil
 	}
 
-	busy("Java", "unpacking the bundled Java...")
+	activity("Unpacking the bundled Java...")
 	zr, err := zip.NewReader(bytes.NewReader(jreZip), int64(len(jreZip)))
 	if err != nil {
 		return fmt.Errorf("bundled Java runtime is damaged: %w", err)
@@ -71,18 +71,17 @@ func ensureBolt(l layout) error {
 		ok("Bolt", "ready")
 		return nil
 	}
-	busy("Bolt", "downloading")
-	more("%s", boltURL)
+	activity("Downloading Bolt...")
 	if err := os.MkdirAll(l.appDir, 0o755); err != nil {
 		return err
 	}
 	zipPath := filepath.Join(l.appDir, "Bolt-Windows.zip")
-	if err := download(boltURL, zipPath, "Bolt-Windows.zip"); err != nil {
+	if err := download(boltURL, zipPath, "Bolt"); err != nil {
 		return fmt.Errorf("downloading Bolt from\n%s\n\n%w", boltURL, err)
 	}
 	defer os.Remove(zipPath)
 
-	busy("Bolt", "unpacking...")
+	activity("Unpacking Bolt...")
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return fmt.Errorf("the Bolt download is not a valid zip: %w", err)
@@ -115,12 +114,11 @@ func ensureRuneLite(l layout) error {
 		ok("RuneLite", "ready")
 		return nil
 	}
-	busy("RuneLite", "downloading")
-	more("%s", runeliteURL)
+	activity("Downloading RuneLite...")
 	if err := os.MkdirAll(l.runeliteDir, 0o755); err != nil {
 		return err
 	}
-	if err := download(runeliteURL, l.runeliteJar, "RuneLite.jar"); err != nil {
+	if err := download(runeliteURL, l.runeliteJar, "RuneLite"); err != nil {
 		return fmt.Errorf("downloading RuneLite from\n%s\n\n%w", runeliteURL, err)
 	}
 	ok("RuneLite", "downloaded")
@@ -136,7 +134,8 @@ var httpClient = &http.Client{
 	},
 }
 
-// download fetches url into dst. It writes dst.part and renames it only when
+// download fetches url into dst, showing its progress as "Downloading
+// <label>". It writes dst.part and renames it only when
 // complete, so an interrupted download never leaves a broken file behind.
 func download(url, dst, label string) error {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
@@ -163,7 +162,6 @@ func download(url, dst, label string) error {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
-	say("%s", clearLine())
 	if err == nil && resp.ContentLength > 0 && p.n != resp.ContentLength {
 		err = fmt.Errorf("download incomplete: got %d of %d bytes", p.n, resp.ContentLength)
 	}
@@ -189,11 +187,11 @@ func (p *progress) Write(b []byte) (int, error) {
 	if p.total > 0 {
 		if pct := p.n * 100 / p.total; pct != p.lastPct {
 			p.lastPct = pct
-			say("\r%s%s %3d%%  %d / %d MB%s", detailIndent, bar(pct), pct, mb, p.total>>20, clearEOL())
+			ui.status(fmt.Sprintf("Downloading %s...  %d / %d MB", p.label, mb, p.total>>20), p.n, p.total)
 		}
 	} else if mb != p.lastMB {
 		p.lastMB = mb
-		say("\r%s%d MB%s", detailIndent, mb, clearEOL())
+		ui.status(fmt.Sprintf("Downloading %s...  %d MB", p.label, mb), 0, 0)
 	}
 	return len(b), nil
 }

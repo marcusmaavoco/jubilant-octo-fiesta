@@ -2,7 +2,6 @@ package main
 
 import (
 	"archive/zip"
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -45,15 +44,14 @@ func saveSettings(l layout, s settings) error {
 }
 
 // chooseJava decides between the bundled Java and one installed on the PC
-// (hostHome, "" if none). The first time an installed Java is found, the user
-// is asked and the answer is saved, so later starts do not ask again.
-func chooseJava(l layout, hostHome string, in *bufio.Reader, out io.Writer) (useInstalled bool, err error) {
+// (hostHome, "" if none). The first time an installed Java is found, ask
+// asks the user and the answer is saved, so later starts do not ask again.
+func chooseJava(l layout, hostHome string, ask func(bundled, installed, installedHome string) bool) (useInstalled bool, err error) {
 	s := loadSettings(l)
 	switch {
 	case hostHome == "":
 		if s.Java == javaInstalled {
-			fmt.Fprintf(out, "   %s  %s  the installed Java chosen earlier is gone: using the bundled one\n",
-				paint(ansiYellow, "•"), paint(ansiBold, padRight("Java", labelWidth)))
+			note("Java", "the installed Java chosen earlier is gone: using the bundled one")
 		}
 		return false, nil
 	case s.Java == javaInstalled:
@@ -62,7 +60,7 @@ func chooseJava(l layout, hostHome string, in *bufio.Reader, out io.Writer) (use
 		return false, nil
 	}
 
-	useInstalled = askJava(in, out, bundledJavaDescription(l), describeJava(hostHome), hostHome)
+	useInstalled = ask(bundledJavaDescription(l), describeJava(hostHome), hostHome)
 	s.Java = javaBundled
 	if useInstalled {
 		s.Java = javaInstalled
@@ -71,36 +69,6 @@ func chooseJava(l layout, hostHome string, in *bufio.Reader, out io.Writer) (use
 		return useInstalled, fmt.Errorf("could not save the Java choice:\n%w", err)
 	}
 	return useInstalled, nil
-}
-
-// askJava asks in the console which Java to use. Enter, or no answer at all,
-// means the bundled one.
-func askJava(in *bufio.Reader, out io.Writer, bundled, installed, installedHome string) bool {
-	fmt.Fprintf(out, "\n   %s  Java is already installed on this PC. Which one should be used?\n\n"+
-		"        %s  Bundled     %s  %s\n"+
-		"        %s  Installed   %s\n"+
-		"                       %s\n\n"+
-		"      %s\n\n"+
-		"   %s  Choose 1 or 2 [1]: ",
-		paint(ansiYellow, "?"),
-		paint(ansiCyan+ansiBold, "1"), bundled, paint(ansiGreen, "(recommended)"),
-		paint(ansiCyan+ansiBold, "2"), installed,
-		paint(ansiDim, installedHome),
-		paint(ansiDim, "Asked only once. To be asked again, delete .appdata\\"+appName+".json"),
-		paint(ansiCyan, "»"))
-	for {
-		line, err := in.ReadString('\n')
-		answer := strings.TrimSpace(line)
-		if answer == "2" {
-			fmt.Fprint(out, "\n")
-			return true
-		}
-		if answer == "" || answer == "1" || err != nil {
-			fmt.Fprint(out, "\n")
-			return false
-		}
-		fmt.Fprintf(out, "   %s  Please type 1 or 2: ", paint(ansiCyan, "»"))
-	}
 }
 
 // bundledJavaDescription describes the Java runtime carried in the .exe,

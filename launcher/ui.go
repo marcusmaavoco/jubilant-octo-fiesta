@@ -2,124 +2,89 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"os"
 	"strings"
 )
 
-// Console styling. Only characters found in the classic Windows console fonts
-// (Consolas, Lucida Console) are used, so nothing shows as empty boxes. Colours
-// are ANSI escape codes, used only once the console accepts them (colorOn).
+// What the launcher shows the user goes through ui. On Windows that is the
+// launcher's window (gui_windows.go); tests and other systems get plain text.
 
-var colorOn bool
-
-const (
-	ansiReset  = "\x1b[0m"
-	ansiBold   = "\x1b[1m"
-	ansiDim    = "\x1b[90m"
-	ansiRed    = "\x1b[91m"
-	ansiGreen  = "\x1b[92m"
-	ansiYellow = "\x1b[93m"
-	ansiCyan   = "\x1b[96m"
-)
+type lineKind int
 
 const (
-	uiWidth    = 64 // width of the header box and section rules
-	labelWidth = 9  // status labels: "Folder", "RuneLite", ...
+	lineSection lineKind = iota // a heading: "Checking location"
+	lineOK                      // √  label  detail
+	lineNote                    // •  label  detail: worth knowing, not a problem
+	lineAsk                     // ?  a question, answered with buttons
+	lineMore                    // continuation under the detail, dimmed
+	lineError                   // part of an error: label is the heading, text a line of it
 )
 
-// detailIndent lines continuation text up with the detail column of status().
-var detailIndent = strings.Repeat(" ", 3+1+2+labelWidth+2)
-
-func paint(code, s string) string {
-	if !colorOn || s == "" {
-		return s
-	}
-	return code + s + ansiReset
+type uiLine struct {
+	kind  lineKind
+	label string
+	text  string
 }
 
-// say prints raw text to the console.
-func say(format string, a ...any) { fmt.Printf(format, a...) }
-
-// header prints the boxed title.
-func header() {
-	inner := uiWidth - 4
-	line := strings.Repeat("═", inner+2)
-	row := func(text, code string) {
-		pad := inner - len([]rune(text))
-		say("  %s %s%s %s\n", paint(ansiCyan, "║"), paint(code, text), strings.Repeat(" ", pad), paint(ansiCyan, "║"))
-	}
-	say("\n  %s\n", paint(ansiCyan, "╔"+line+"╗"))
-	row(appName+" "+version, ansiBold)
-	row("portable launcher for Bolt and RuneLite", ansiDim)
-	say("  %s\n", paint(ansiCyan, "╚"+line+"╝"))
+type view interface {
+	// line adds a line to the log.
+	line(uiLine)
+	// status shows what is going on now, under the log. done < 0: no
+	// progress bar; total <= 0: a bar that only shows activity; otherwise a
+	// bar at done of total. Empty text and done < 0 clear it.
+	status(text string, done, total int64)
+	// askJava asks whether to use the Java installed on the PC (true) or the
+	// bundled one (false).
+	askJava(bundled, installed, installedHome string) bool
 }
 
-// section prints a heading rule: "  ── Title ───────".
-func section(title string) {
-	rest := uiWidth - 4 - len([]rune(title))
-	if rest < 3 {
-		rest = 3
-	}
-	say("\n  %s %s %s\n", paint(ansiDim, "──"), paint(ansiBold, title), paint(ansiDim, strings.Repeat("─", rest)))
+var ui view = textView{os.Stdout}
+
+func section(title string) { ui.line(uiLine{kind: lineSection, text: title}) }
+
+func ok(label, format string, a ...any) {
+	ui.line(uiLine{kind: lineOK, label: label, text: fmt.Sprintf(format, a...)})
 }
 
-// Status lines: a coloured mark, a label, and the detail.
-//
-//	√  Bolt       ready
-func ok(label, format string, a ...any)   { status(paint(ansiGreen, "√"), label, format, a...) }
-func note(label, format string, a ...any) { status(paint(ansiYellow, "•"), label, format, a...) }
-func busy(label, format string, a ...any) { status(paint(ansiCyan, "↓"), label, format, a...) }
-
-func status(mark, label, format string, a ...any) {
-	say("\r   %s  %s  %s%s\n", mark, paint(ansiBold, padRight(label, labelWidth)), fmt.Sprintf(format, a...), clearEOL())
+func note(label, format string, a ...any) {
+	ui.line(uiLine{kind: lineNote, label: label, text: fmt.Sprintf(format, a...)})
 }
 
-// more prints a continuation line under the detail column, dimmed.
-func more(format string, a ...any) {
-	say("%s%s\n", detailIndent, paint(ansiDim, fmt.Sprintf(format, a...)))
-}
+func more(format string, a ...any) { ui.line(uiLine{kind: lineMore, text: fmt.Sprintf(format, a...)}) }
 
-// fail prints an error, indented, with every line of the message kept.
+// activity shows a step in progress, with a bar that shows activity only.
+func activity(format string, a ...any) { ui.status(fmt.Sprintf(format, a...), 0, 0) }
+
+// fail shows an error, with every line of the message kept.
 func fail(err error) {
-	say("\n\n   %s  %s\n\n", paint(ansiRed, "×"), paint(ansiRed+ansiBold, "Something went wrong"))
+	ui.status("", -1, 0)
+	ui.line(uiLine{kind: lineError, label: "Something went wrong"})
 	for _, line := range strings.Split(err.Error(), "\n") {
-		say("      %s\n", line)
+		ui.line(uiLine{kind: lineError, text: line})
 	}
 }
 
-// bar draws a progress bar for pct (0-100): [██████░░░░░░].
-func bar(pct int64) string {
-	const width = 24
-	if pct < 0 {
-		pct = 0
+// textView writes the log as plain text and never asks: the bundled Java.
+type textView struct{ w io.Writer }
+
+func (v textView) line(l uiLine) {
+	switch l.kind {
+	case lineSection:
+		fmt.Fprintf(v.w, "\n== %s\n", l.text)
+	case lineMore:
+		fmt.Fprintf(v.w, "             %s\n", l.text)
+	case lineError:
+		if l.label != "" {
+			fmt.Fprintf(v.w, "\nx  %s\n", l.label)
+		} else {
+			fmt.Fprintf(v.w, "   %s\n", l.text)
+		}
+	default:
+		fmt.Fprintf(v.w, "   %-9s %s\n", l.label, l.text)
 	}
-	if pct > 100 {
-		pct = 100
-	}
-	full := int(pct * width / 100)
-	return paint(ansiCyan, strings.Repeat("█", full)) + paint(ansiDim, strings.Repeat("░", width-full))
 }
 
-// clearEOL clears the rest of the line, so a shorter line fully replaces a
-// longer one written with \r. Without escape codes, spaces do the same.
-func clearEOL() string {
-	if colorOn {
-		return "\x1b[K"
-	}
-	return "        "
-}
+func (textView) status(string, int64, int64) {}
 
-// clearLine wipes the current line (a progress bar or spinner) and returns
-// the cursor to its start.
-func clearLine() string {
-	if colorOn {
-		return "\r\x1b[2K"
-	}
-	return "\r" + strings.Repeat(" ", 78) + "\r"
-}
-
-func padRight(s string, n int) string {
-	if pad := n - len([]rune(s)); pad > 0 {
-		return s + strings.Repeat(" ", pad)
-	}
-	return s
-}
+func (textView) askJava(string, string, string) bool { return false }

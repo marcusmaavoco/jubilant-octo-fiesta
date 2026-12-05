@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b2d6e"/>
+      <stop offset="1" stop-color="#14163a"/>
+    </linearGradient>
+    <radialGradient id="body" cx="0.38" cy="0.3" r="0.75">
+      <stop offset="0" stop-color="#ff9a8b"/>
+      <stop offset="1" stop-color="#e8505b"/>
+    </radialGradient>
+  </defs>
+
+  <!-- background tile -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
+
+  <!-- confetti -->
+  <g>
+    <rect x="40" y="46" width="14" height="7" rx="3.5" fill="#ffd166" transform="rotate(-30 47 49)"/>
+    <rect x="198" y="40" width="14" height="7" rx="3.5" fill="#06d6a0" transform="rotate(35 205 43)"/>
+    <circle cx="212" cy="92" r="5" fill="#ffd166"/>
+    <circle cx="44" cy="100" r="5" fill="#4cc9f0"/>
+    <rect x="120" y="22" width="12" height="6" rx="3" fill="#4cc9f0" transform="rotate(15 126 25)"/>
+  </g>
+
+  <!-- tentacles -->
+  <g fill="none" stroke="#e8505b" stroke-width="22" stroke-linecap="round">
+    <path d="M86 150 C 64 176, 40 180, 44 204"/>
+    <path d="M106 160 C 98 190, 84 204, 96 222"/>
+    <path d="M150 160 C 158 190, 172 204, 160 222"/>
+    <path d="M170 150 C 192 176, 216 180, 212 204"/>
+  </g>
+  <!-- tentacle tips curl -->
+  <g fill="#e8505b">
+    <circle cx="44" cy="204" r="11"/>
+    <circle cx="96" cy="222" r="11"/>
+    <circle cx="160" cy="222" r="11"/>
+    <circle cx="212" cy="204" r="11"/>
+  </g>
+
+  <!-- head -->
+  <path d="M128 48 C 180 48, 200 92, 196 126 C 192 158, 166 170, 128 170 C 90 170, 64 158, 60 126 C 56 92, 76 48, 128 48 Z" fill="url(#body)"/>
+  <!-- head shine -->
+  <ellipse cx="102" cy="78" rx="16" ry="9" fill="#fff" opacity="0.35" transform="rotate(-25 102 78)"/>
+
+  <!-- eyes -->
+  <ellipse cx="106" cy="114" rx="13" ry="15" fill="#fff"/>
+  <ellipse cx="150" cy="114" rx="13" ry="15" fill="#fff"/>
+  <circle cx="109" cy="117" r="7" fill="#14163a"/>
+  <circle cx="153" cy="117" r="7" fill="#14163a"/>
+  <circle cx="111" cy="114" r="2.5" fill="#fff"/>
+  <circle cx="155" cy="114" r="2.5" fill="#fff"/>
+
+  <!-- cheeks -->
+  <ellipse cx="88" cy="138" rx="9" ry="5" fill="#ff6b81" opacity="0.8"/>
+  <ellipse cx="168" cy="138" rx="9" ry="5" fill="#ff6b81" opacity="0.8"/>
+
+  <!-- smile -->
+  <path d="M114 140 Q 128 154, 142 140" fill="none" stroke="#14163a" stroke-width="5" stroke-linecap="round"/>
+</svg>
